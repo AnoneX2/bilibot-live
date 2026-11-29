@@ -1,4 +1,4 @@
-# Bili-live-ai
+# Bilibot-live
 
  B 站直播 AI 弹幕机器人
 
