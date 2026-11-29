@@ -1,5 +1,6 @@
 # bilibot 依赖（Python >= 3.10，实测 3.13）
 aiohttp>=3.10,<4
+pure-protobuf>=3.1.5,<4.0.0
 PyYAML>=6.0
 brotli>=1.1
 numpy>=1.26

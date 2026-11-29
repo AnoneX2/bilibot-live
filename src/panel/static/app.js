@@ -380,24 +380,19 @@ function renderField(field, value) {
           return;
         }
         btnSave.disabled = true;
-        status.textContent = "保存中…";
+        status.textContent = "正在保存 API Key 和所有未保存配置…";
         status.style.color = "var(--muted)";
         try {
-          const data = await api("/api/llm/key", {
-            method: "POST",
-            body: JSON.stringify({ api_key: value }),
-          });
-          state.apiKeyMasked = data.api_key_masked || "";
-          input.value = "";
-          input.placeholder = `${state.apiKeyMasked}（已保存，留空表示不修改）`;
-          setPath(state.config, field.key, "");
-          status.textContent = "已保存到配置文件";
-          status.style.color = "var(--accent)";
-          toast("API Key 已保存");
-        } catch (err) {
-          status.textContent = err.message;
-          status.style.color = "var(--danger)";
-          toast(err.message, true);
+          // Reuse the full config save path so edited base_url/model and other fields
+          // are persisted atomically together with this new key.
+          const saved = await save(false, value);
+          if (!saved) {
+            status.textContent = "配置未保存；请检查表单错误并重试";
+            status.style.color = "var(--danger)";
+          } else {
+            status.textContent = "API Key 和其他配置均已保存";
+            status.style.color = "var(--accent)";
+          }
         } finally {
           btnSave.disabled = false;
         }
@@ -1459,7 +1454,16 @@ function controlSection() {
         logWrap.scrollTop = logWrap.scrollHeight;
       }
     } catch (err) {
-      toast(err.message, true);
+      const loginRequired = /尚未登录 B 站|B 站登录态已失效/.test(err.message);
+      if ((name === "start" || name === "restart") && loginRequired) {
+        loginText.textContent = err.message;
+        loginText.style.color = "var(--warn)";
+        toast("请先扫码登录 B 站，登录成功后再启动 BOT", true);
+        card.scrollIntoView({ behavior: "smooth", block: "start" });
+        btnLogin.click();
+      } else {
+        toast(err.message, true);
+      }
     } finally {
       btnRestart.disabled = false;
       await refreshStatus();
@@ -1643,23 +1647,25 @@ function scheduleAutoSave() {
   }, 250);
 }
 
-async function save(auto = false) {
+async function save(auto = false, apiKeyOverride = null) {
   if (state.saving) {
     if (auto) autoSaveQueued = true;
-    return;
+    return false;
   }
   if (document.querySelector(".invalid")) {
     banner("有字段格式不正确（例如额外请求参数不是合法 JSON），请先修正标红的输入框。", true);
-    return;
+    return false;
   }
   state.saving = true;
   $("#btnSave").disabled = true;
   $("#btnSave").textContent = "保存中…";
   clearBanner();
   try {
+    const config = collectConfig();
+    if (apiKeyOverride !== null) config.llm.api_key = apiKeyOverride;
     const data = await api("/api/config", {
       method: "POST",
-      body: JSON.stringify({ config: collectConfig() }),
+      body: JSON.stringify({ config }),
     });
     applyKeyMeta(data);
     state.config = scrubSecrets(data.config);
@@ -1686,6 +1692,7 @@ async function save(auto = false) {
       banner(html);
       toast("配置已保存");
     }
+    return data;
   } catch (err) {
     const errors = (err.payload && err.payload.errors) || [];
     const html =

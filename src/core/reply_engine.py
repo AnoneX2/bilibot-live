@@ -311,6 +311,7 @@ class ReplyEngine:
             return
         if now < self._suppress_until:
             return
+        previous_attempt_ts = self._last_attempt_ts
         self._last_attempt_ts = now
 
         # 只有 ambient 需要掷骰子；speech 是主播说完后的一次判断
@@ -417,6 +418,9 @@ class ReplyEngine:
                     trigger, snapshot, decision, sent=False, elapsed=elapsed,
                     error=f"low_confidence {decision.confidence:.2f}<{threshold:.2f}",
                 )
+                # Confidence rejection is not a send attempt: do not block the next trigger
+                # on the short retry cooldown (nor on the room/global send cooldowns).
+                self._last_attempt_ts = previous_attempt_ts
                 return
 
         self.stats.says += 1

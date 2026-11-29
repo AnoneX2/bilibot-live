@@ -43,7 +43,7 @@ from ..ai.prompt_store import (
     format_transcript,
 )
 from ..bili.api import BiliAPI, BiliAPIError
-from ..bili.auth import check_login, load_cookies
+from ..bili.auth import check_login, has_login_cookies, load_cookies
 from ..bili.session import create_session
 from ..config import PROJECT_ROOT, Config, build_config, load_config, mask_secret, sanitize_raw
 from ..config_writer import save_config
@@ -945,6 +945,23 @@ async def bot_control(request: web.Request) -> web.Response:
             return _fail(f"配置不完整，先修好再启动：{exc}")
         if cfg.llm.provider == "deepseek" and not cfg.api_key():
             return _fail("还没填 API Key：先在「大模型 → API Key」里保存，再启动 BOT")
+        cookies = load_cookies(cfg.cookie_path)
+        if not has_login_cookies(cookies):
+            return _fail("尚未登录 B 站：请先在「运行控制 → B 站登录」扫码登录，登录成功后再启动 BOT", status=409)
+        session = None
+        try:
+            session = await create_session(cfg, cookies)
+            logged_in, uname, mid = await check_login(session)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("启动前检查 B 站登录态失败: %s", exc)
+            return _fail("暂时无法确认 B 站登录态，请检查网络后重试；也可先在面板重新扫码登录", status=503)
+        finally:
+            if session is not None:
+                await session.close()
+        if not logged_in:
+            _set_login_cache(False, "", 0)
+            return _fail("B 站登录态已失效：请在「运行控制 → B 站登录」重新扫码登录，再启动 BOT", status=409)
+        _set_login_cache(True, uname or "", int(mid or 0))
     try:
         fn = {"start": bot.start, "stop": bot.stop, "restart": bot.restart}[action]
         # 启停要等进程收尾（最多十几秒），放到线程里避免阻塞面板
