@@ -7,6 +7,26 @@
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
+  <main id="authGate" class="auth-gate hidden">
+    <section class="card auth-card">
+      <h2 id="authTitle">面板安全设置</h2>
+      <p id="authDescription" class="desc">首次使用，请设置面板密码。</p>
+      <form id="authForm" autocomplete="on">
+        <label id="currentPasswordLabel" class="auth-field hidden">当前密码
+          <input id="currentPassword" type="password" autocomplete="current-password" />
+        </label>
+        <label id="passwordLabel" class="auth-field">面板密码
+          <input id="authPassword" type="password" autocomplete="new-password" required />
+        </label>
+        <label id="confirmPasswordLabel" class="auth-field">确认密码
+          <input id="authConfirm" type="password" autocomplete="new-password" required />
+        </label>
+        <div id="authError" class="auth-error" role="alert"></div>
+        <button id="authSubmit" class="btn primary" type="submit">设置密码并进入面板</button>
+      </form>
+    </section>
+  </main>
+  <div id="panelApp" class="hidden">
   <header class="topbar">
     <div class="brand">
       <span class="logo">b</span>
@@ -17,6 +37,8 @@
     </div>
     <div class="top-actions">
       <span id="dirtyFlag" class="dirty hidden">未保存</span>
+      <button id="btnPassword" class="btn ghost" type="button">修改面板密码</button>
+      <button id="btnLogout" class="btn ghost" type="button">退出登录</button>
       <button id="btnReload" class="btn ghost" type="button">重新加载</button>
       <button id="btnSave" class="btn primary" type="button">保存配置</button>
     </div>
@@ -31,6 +53,7 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
+  </div>
   <script src="/static/app.js"></script>
 </body>
 </html>

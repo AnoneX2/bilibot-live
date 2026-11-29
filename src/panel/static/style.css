@@ -166,7 +166,7 @@ code, .mono {
   margin-top: -2px;
 }
 
-input[type="text"], input[type="number"], select, textarea {
+input[type="text"], input[type="number"], input[type="password"], select, textarea {
   width: 100%;
   max-width: 560px;
   padding: 8px 10px;
@@ -494,6 +494,13 @@ details.advanced[open] > summary::before { content: "▾ "; }
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+.auth-gate { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.auth-gate.hidden { display: none !important; }
+.auth-card { width: min(100%, 440px); margin: 0; }
+.auth-field { display: block; margin: 14px 0; font-weight: 600; }
+.auth-field input { display: block; margin-top: 6px; width: 100%; }
+.auth-error { color: var(--danger); min-height: 1.6em; margin: 8px 0; }
 
 .card h3 {
   margin: 18px 0 6px;

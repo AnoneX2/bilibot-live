@@ -80,7 +80,23 @@ function toast(message, isError = false) {
 
 function banner(html, isError = false) {
   const node = $("#banner");
-  node.innerHTML = html;
+  // Legacy callers pass limited formatting markup; parse inertly, then rebuild from a tiny allowlist.
+  const parsed = new DOMParser().parseFromString(String(html), "text/html");
+  const allowed = new Set(["STRONG", "B", "BR", "CODE", "UL", "LI"]);
+  const copySafe = (source, target) => {
+    source.childNodes.forEach((child) => {
+      if (child.nodeType === Node.TEXT_NODE) target.appendChild(document.createTextNode(child.nodeValue || ""));
+      else if (child.nodeType === Node.ELEMENT_NODE && allowed.has(child.tagName)) {
+        const safe = document.createElement(child.tagName.toLowerCase());
+        copySafe(child, safe);
+        target.appendChild(safe);
+      } else if (child.nodeType === Node.ELEMENT_NODE) {
+        target.appendChild(document.createTextNode(child.textContent || ""));
+      }
+    });
+  };
+  node.replaceChildren();
+  copySafe(parsed.body, node);
   node.className = "banner" + (isError ? " error" : "");
   node.classList.remove("hidden");
   node.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -1762,4 +1778,82 @@ window.addEventListener("beforeunload", (event) => {
 });
 window.addEventListener("scroll", updateActiveNav, { passive: true });
 
-init();
+function setAuthMode(mode) {
+  const gate = $("#authGate");
+  $("#panelApp").classList.add("hidden");
+  gate.classList.remove("hidden");
+  $("#authError").textContent = "";
+  $("#authForm").dataset.mode = mode;
+  const current = mode === "change";
+  $("#currentPasswordLabel").classList.toggle("hidden", !current);
+  $("#confirmPasswordLabel").classList.toggle("hidden", mode === "login");
+  $("#passwordLabel").classList.toggle("hidden", false);
+  $("#authTitle").textContent = mode === "setup" ? "首次使用 · 设置面板密码" : mode === "change" ? "修改面板密码" : "面板登录";
+  $("#authDescription").textContent = mode === "setup"
+    ? "请设置至少 12 位的密码。密码只保存在本机数据目录的哈希文件中。"
+    : mode === "change" ? "验证当前密码后设置新密码，修改后需要重新登录。" : "输入面板密码以继续。";
+  $("#authSubmit").textContent = mode === "setup" ? "设置密码并进入面板" : mode === "change" ? "修改密码" : "登录";
+  $("#authConfirm").required = mode !== "login";
+  $("#authPassword").autocomplete = mode === "login" ? "current-password" : "new-password";
+  $("#authForm").reset();
+  if (mode === "change") $("#currentPasswordLabel").classList.remove("hidden");
+  $("#authGate").scrollIntoView({ block: "start" });
+  $("#authPassword").focus();
+}
+
+async function showAuthenticatedPanel() {
+  $("#authGate").classList.add("hidden");
+  $("#panelApp").classList.remove("hidden");
+  await init();
+}
+
+$("#authForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const mode = $("#authForm").dataset.mode;
+  const password = $("#authPassword").value;
+  const confirm = $("#authConfirm").value;
+  if (mode !== "login" && password !== confirm) {
+    $("#authError").textContent = "两次输入的密码不一致";
+    return;
+  }
+  const endpoint = mode === "setup" ? "/api/auth/setup" : mode === "change" ? "/api/auth/password" : "/api/auth/login";
+  const payload = mode === "change"
+    ? { current_password: $("#currentPassword").value, new_password: password }
+    : { password };
+  const button = $("#authSubmit");
+  button.disabled = true;
+  try {
+    await api(endpoint, { method: "POST", body: JSON.stringify(payload) });
+    if (mode === "change") {
+      toast("密码已修改，请使用新密码登录");
+      setAuthMode("login");
+    } else {
+      await showAuthenticatedPanel();
+    }
+  } catch (err) {
+    $("#authError").textContent = err.message;
+  } finally {
+    button.disabled = false;
+    $("#authForm").reset();
+  }
+});
+
+$("#btnPassword").addEventListener("click", () => setAuthMode("change"));
+$("#btnLogout").addEventListener("click", async () => {
+  try { await api("/api/auth/logout", { method: "POST", body: "{}" }); }
+  finally { location.reload(); }
+});
+
+async function boot() {
+  try {
+    const data = await api("/api/auth/status");
+    if (!data.configured) setAuthMode("setup");
+    else if (!data.authenticated) setAuthMode("login");
+    else await showAuthenticatedPanel();
+  } catch (err) {
+    $("#authError").textContent = err.message;
+    $("#authGate").classList.remove("hidden");
+  }
+}
+
+boot();

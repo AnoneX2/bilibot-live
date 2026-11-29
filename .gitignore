@@ -2,6 +2,7 @@
 config.yaml
 config.yaml.bak
 config.example.yaml.bak
+.bilibot-panel/
 .env
 
 # 运行产物（cookie / 模型 / 转写 / 决策 / 发送记录 / 日志 / 场次存档）

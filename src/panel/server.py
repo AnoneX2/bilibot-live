@@ -53,6 +53,7 @@ from ..runtime import pid_alive, read_runtime
 from ..settings_schema import schema_dict
 from .bot_manager import BotProcess
 from .login_manager import LoginManager
+from .auth import PanelAuth, auth_middleware
 from ..util.log import get_logger
 
 logger = get_logger("panel")
@@ -201,7 +202,12 @@ async def index(request: web.Request) -> web.StreamResponse:
     return web.Response(
         text=html,
         content_type="text/html",
-        headers={"Cache-Control": "no-store"},
+        headers={
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "same-origin",
+            "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        },
     )
 
 
@@ -1140,23 +1146,91 @@ async def _health(request: web.Request) -> web.Response:
     return _ok(version="0.6")
 
 
+def _panel_auth(request: web.Request) -> PanelAuth:
+    return request.app[AUTH_KEY]
+
+
+async def auth_status(request: web.Request) -> web.Response:
+    auth = _panel_auth(request)
+    return _ok(configured=auth.configured(), authenticated=auth.authenticated(request))
+
+
+async def auth_setup(request: web.Request) -> web.Response:
+    # Prevent a remote first visitor from claiming an uninitialized panel.
+    import ipaddress
+
+    try:
+        peer_is_local = ipaddress.ip_address(request.remote or "").is_loopback
+    except ValueError:
+        peer_is_local = False
+    if not peer_is_local:
+        return _fail("首次设置密码仅允许在运行面板的本机完成", status=403)
+    payload = await _read_json(request)
+    password = str(payload.get("password") or "")
+    error = await _panel_auth(request).setup(password)
+    if error:
+        status = 409 if "密码文件已存在" in error or error == "密码已设置，请登录" else 400
+        return _fail(error, status=status)
+    response = _ok(message="面板密码设置成功")
+    _panel_auth(request).issue_cookie(request, response)
+    return response
+
+
+async def auth_login(request: web.Request) -> web.Response:
+    payload = await _read_json(request)
+    auth = _panel_auth(request)
+    error = await auth.login(request.remote or "unknown", str(payload.get("password") or ""))
+    if error:
+        return _fail(error, status=429 if "稍后" in error else 401)
+    response = _ok(message="登录成功")
+    auth.issue_cookie(request, response)
+    return response
+
+
+async def auth_logout(request: web.Request) -> web.Response:
+    response = _ok(message="已退出登录")
+    _panel_auth(request).logout(request, response)
+    return response
+
+
+async def auth_change_password(request: web.Request) -> web.Response:
+    payload = await _read_json(request)
+    error = await _panel_auth(request).change_password(
+        str(payload.get("current_password") or ""), str(payload.get("new_password") or "")
+    )
+    if error:
+        return _fail(error, status=400)
+    response = _ok(message="面板密码已修改，请使用新密码登录")
+    _panel_auth(request).logout(request, response)
+    return response
+
+
+AUTH_KEY = web.AppKey("panel_auth", PanelAuth)
+
+
 def create_app(config_path: str | None = None) -> web.Application:
-    app = web.Application(client_max_size=4 * 1024 * 1024)
-    app[CONFIG_PATH_KEY] = config_path
-
     resolved = Path(config_path) if config_path else PROJECT_ROOT / "config.yaml"
-
+    # Auth state lives alongside the configured data directory; no config-file editing required.
     def _cfg_provider() -> Config:
-        # 配置写坏了也不能让「启动/停止」按钮和日志页直接 500
         try:
             return load_config(str(resolved))
         except Exception:  # noqa: BLE001
             return build_config({})
 
+    app = web.Application(client_max_size=4 * 1024 * 1024, middlewares=[auth_middleware(_panel_auth)])
+    app[CONFIG_PATH_KEY] = config_path
+    # Stable location beside config, not app.data_dir (which can be edited in the panel).
+    app[AUTH_KEY] = PanelAuth(lambda: resolved.parent / ".bilibot-panel")
+
     app[BOT_KEY] = BotProcess(resolved, _cfg_provider)
     app[LOGIN_KEY] = LoginManager(_cfg_provider)
     app.router.add_get("/", index)
     app.router.add_get("/api/health", _health)
+    app.router.add_get("/api/auth/status", auth_status)
+    app.router.add_post("/api/auth/setup", auth_setup)
+    app.router.add_post("/api/auth/login", auth_login)
+    app.router.add_post("/api/auth/logout", auth_logout)
+    app.router.add_post("/api/auth/password", auth_change_password)
     app.router.add_get("/api/schema", get_schema)
     app.router.add_get("/api/config", get_config)
     app.router.add_post("/api/config", save_config_handler)
