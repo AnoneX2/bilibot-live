@@ -1169,25 +1169,51 @@ def _panel_auth(request: web.Request) -> PanelAuth:
 
 async def auth_status(request: web.Request) -> web.Response:
     auth = _panel_auth(request)
-    return _ok(configured=auth.configured(), authenticated=auth.authenticated(request))
+    token_configured = bool(os.environ.get("BILIBOT_PANEL_SETUP_TOKEN", "").strip())
+    if not token_configured:
+        token_configured = (auth.path.parent / "setup_token").is_file()
+    return _ok(
+        configured=auth.configured(),
+        authenticated=auth.authenticated(request),
+        setup_token_required=token_configured,
+    )
 
 
 async def auth_setup(request: web.Request) -> web.Response:
-    # Prevent a remote first visitor from claiming an uninitialized panel.
+    # Network-facing/container deployments use a one-time token. For a local loopback
+    # panel without a token configured, preserve the convenient first-run setup flow.
+    import hmac
     import ipaddress
 
     try:
         peer_is_local = ipaddress.ip_address(request.remote or "").is_loopback
     except ValueError:
         peer_is_local = False
-    if not peer_is_local:
-        return _fail("首次设置密码仅允许在运行面板的本机完成", status=403)
     payload = await _read_json(request)
+    expected_token = os.environ.get("BILIBOT_PANEL_SETUP_TOKEN", "").strip()
+    if not expected_token:
+        try:
+            expected_token = (_panel_auth(request).path.parent / "setup_token").read_text(encoding="utf-8").strip()
+        except OSError:
+            expected_token = ""
+    supplied_token = str(payload.get("setup_token") or "")
+    # If token material exists, require it even when a local proxy rewrites the peer
+    # address. If no token is configured, only allow direct loopback initialization.
+    if expected_token:
+        if not hmac.compare_digest(supplied_token, expected_token):
+            return _fail("首次设密需要有效的一次性初始化令牌；请查看启动控制台", status=403)
+    elif not peer_is_local:
+        return _fail("远程首次设密未配置初始化令牌", status=403)
     password = str(payload.get("password") or "")
     error = await _panel_auth(request).setup(password)
     if error:
         status = 409 if "密码文件已存在" in error or error == "密码已设置，请登录" else 400
         return _fail(error, status=status)
+    os.environ.pop("BILIBOT_PANEL_SETUP_TOKEN", None)
+    try:
+        (_panel_auth(request).path.parent / "setup_token").unlink(missing_ok=True)
+    except OSError:
+        logger.warning("面板设密成功，但无法删除一次性令牌文件")
     response = _ok(message="面板密码设置成功")
     _panel_auth(request).issue_cookie(request, response)
     return response
@@ -1276,12 +1302,13 @@ def create_app(config_path: str | None = None) -> web.Application:
 
 
 async def run_panel(host: str = "127.0.0.1", port: int = 8765,
-                    config_path: str | None = None, open_browser: bool = True) -> None:
+                    config_path: str | None = None, open_browser: bool = True,
+                    strict_port: bool = False) -> None:
     app = create_app(config_path)
     runner = web.AppRunner(app)
     await runner.setup()
 
-    candidates = [0] if port == 0 else list(range(port, port + 20))
+    candidates = [0] if port == 0 else ([port] if strict_port else list(range(port, port + 20)))
     site = None
     actual_port = port
     last_error: Exception | None = None
@@ -1297,7 +1324,12 @@ async def run_panel(host: str = "127.0.0.1", port: int = 8765,
             continue
     if site is None:
         await runner.cleanup()
-        raise OSError(f"{host}:{port} 起 20 个端口都被占用，最后一个错误：{last_error}")
+        message = (
+            f"{host}:{port} 监听失败：{last_error}"
+            if strict_port else
+            f"{host}:{port} 起 20 个端口都被占用，最后一个错误：{last_error}"
+        )
+        raise OSError(message)
 
     url = f"http://{host}:{actual_port}/"
     logger.info("设置面板已启动: %s", url)

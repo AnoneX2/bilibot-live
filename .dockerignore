@@ -1,0 +1,15 @@
+.git
+.gitignore
+.venv
+__pycache__
+*.py[cod]
+.pytest_cache
+config.yaml
+config.yaml.bak
+.env
+.bilibot-panel
+logs
+run
+*.log
+prompts/.backup
+data

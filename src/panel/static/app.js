@@ -1785,7 +1785,7 @@ window.addEventListener("beforeunload", (event) => {
 });
 window.addEventListener("scroll", updateActiveNav, { passive: true });
 
-function setAuthMode(mode) {
+function setAuthMode(mode, setupTokenRequired = false) {
   const gate = $("#authGate");
   $("#panelApp").classList.add("hidden");
   gate.classList.remove("hidden");
@@ -1794,13 +1794,17 @@ function setAuthMode(mode) {
   const current = mode === "change";
   $("#currentPasswordLabel").classList.toggle("hidden", !current);
   $("#confirmPasswordLabel").classList.toggle("hidden", mode === "login");
+  $("#setupTokenLabel").classList.toggle("hidden", mode !== "setup" || !setupTokenRequired);
   $("#passwordLabel").classList.toggle("hidden", false);
   $("#authTitle").textContent = mode === "setup" ? "首次使用 · 设置面板密码" : mode === "change" ? "修改面板密码" : "面板登录";
   $("#authDescription").textContent = mode === "setup"
-    ? "请设置至少 12 位的密码。密码只保存在本机数据目录的哈希文件中。"
+    ? (setupTokenRequired
+      ? "输入服务器启动日志中的一次性初始化令牌，然后设置至少 12 位的密码。"
+      : "首次使用，请设置至少 12 位的面板密码。")
     : mode === "change" ? "验证当前密码后设置新密码，修改后需要重新登录。" : "输入面板密码以继续。";
   $("#authSubmit").textContent = mode === "setup" ? "设置密码并进入面板" : mode === "change" ? "修改密码" : "登录";
   $("#authConfirm").required = mode !== "login";
+  $("#setupToken").required = mode === "setup" && setupTokenRequired;
   $("#authPassword").autocomplete = mode === "login" ? "current-password" : "new-password";
   $("#authForm").reset();
   if (mode === "change") $("#currentPasswordLabel").classList.remove("hidden");
@@ -1826,7 +1830,9 @@ $("#authForm").addEventListener("submit", async (event) => {
   const endpoint = mode === "setup" ? "/api/auth/setup" : mode === "change" ? "/api/auth/password" : "/api/auth/login";
   const payload = mode === "change"
     ? { current_password: $("#currentPassword").value, new_password: password }
-    : { password };
+    : mode === "setup"
+      ? { password, setup_token: $("#setupToken").value }
+      : { password };
   const button = $("#authSubmit");
   button.disabled = true;
   try {
@@ -1854,7 +1860,7 @@ $("#btnLogout").addEventListener("click", async () => {
 async function boot() {
   try {
     const data = await api("/api/auth/status");
-    if (!data.configured) setAuthMode("setup");
+    if (!data.configured) setAuthMode("setup", Boolean(data.setup_token_required));
     else if (!data.authenticated) setAuthMode("login");
     else await showAuthenticatedPanel();
   } catch (err) {
