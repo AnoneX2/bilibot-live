@@ -138,6 +138,7 @@ class AudioPuller:
         while not self._stopping:
             url = ""
             data_started = False
+            stalled = False
             try:
                 url = await self._url_provider()
                 args = pcm_args(url, self._cfg)
@@ -157,6 +158,7 @@ class AudioPuller:
                             timeout=self._cfg.stream.stall_timeout_sec,
                         )
                     except asyncio.TimeoutError:
+                        stalled = True
                         logger.warning("room=%s 音频 %.0fs 无数据，重建管道",
                                        self._room_id, self._cfg.stream.stall_timeout_sec)
                         break
@@ -181,9 +183,9 @@ class AudioPuller:
 
             if self._stopping:
                 break
-            if url and not data_started and self._on_dead_url is not None:
-                # 一整轮一个字节都没拿到：多半是这个 CDN 节点/格式不行，
-                # 让它下次换个地址（否则会一直重试同一个死地址）
+            if url and (stalled or not data_started) and self._on_dead_url is not None:
+                # 一整轮一个字节都没拿到，或拉流中途持续无数据：当前 CDN/格式很可能卡死，
+                # 让 resolver 暂时避开当前主机并刷新地址，避免继续空转重试同一地址。
                 try:
                     self._on_dead_url(url)
                 except Exception:  # noqa: BLE001
