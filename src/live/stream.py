@@ -8,7 +8,7 @@ HLS 的分片更小、起播更快，适合「持续听 + 偶尔抓帧」；FLV 
 from __future__ import annotations
 
 import time
-from typing import Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional
 from urllib.parse import urlparse
 
 from ..bili.api import BiliAPI, BiliAPIError, StreamCandidate
@@ -35,26 +35,48 @@ def host_of(url: str) -> str:
         return url
 
 
+def _pick_preferred(pool: List[StreamCandidate]) -> Optional[StreamCandidate]:
+    """在候选列表中保持原始顺序挑选媒体格式优先级最高的地址。"""
+    if not pool:
+        return None
+    for key in _PREFERENCE:
+        candidate = next(
+            (c for c in pool if (c.protocol, c.format, c.codec) == key), None
+        )
+        if candidate is not None:
+            return candidate
+    # 没有完全匹配的就按 HLS 优先
+    return next((c for c in pool if c.is_hls), pool[0])
+
+
 def pick_best(
-    candidates: List[StreamCandidate], avoid: Optional[Iterable[str]] = None
+    candidates: List[StreamCandidate],
+    avoid: Optional[Iterable[str]] = None,
+    last_bad_host: str = "",
+    fallback_cursor: int = 0,
 ) -> Optional[StreamCandidate]:
-    """按优先级挑一个地址。`avoid` 是拉不到数据的 CDN 主机名，尽量避开。"""
+    """优先选择未避开的 CDN；所有主机都在避让时，轮换而非总选同一节点。"""
+    if not candidates:
+        return None
     avoid_hosts = {h for h in (avoid or ()) if h}
-    pools = [
-        [c for c in candidates if host_of(c.url) not in avoid_hosts],
-        list(candidates),  # 全都被避开过就退回全部，别把自己锁死
-    ]
-    for pool in pools:
-        if not pool:
-            continue
-        by_key = {(c.protocol, c.format, c.codec): c for c in pool}
-        for key in _PREFERENCE:
-            if key in by_key:
-                return by_key[key]
-        # 没有完全匹配的就按 HLS 优先
-        hls = [c for c in pool if c.is_hls]
-        return (hls or pool)[0]
-    return None
+    available = [c for c in candidates if host_of(c.url) not in avoid_hosts]
+    if available:
+        return _pick_preferred(available)
+
+    # API 仍返回被标记 host 时不反复拿同一候选。按完整 host 列表轮换，
+    # 并跳过最近失败的 host；避免过滤后再取模导致轮换周期和列表长度不匹配。
+    by_host: Dict[str, List[StreamCandidate]] = {}
+    for candidate in candidates:
+        by_host.setdefault(host_of(candidate.url), []).append(candidate)
+    hosts = list(by_host)
+    start = fallback_cursor % len(hosts)
+    selected_host = hosts[start]
+    for offset in range(len(hosts)):
+        host = hosts[(start + offset) % len(hosts)]
+        if host != last_bad_host:
+            selected_host = host
+            break
+    return _pick_preferred(by_host[selected_host])
 
 
 class StreamResolver:
@@ -65,7 +87,9 @@ class StreamResolver:
         self._current: Optional[StreamCandidate] = None
         self._resolved_at: float = 0.0
         # 拉不到数据的 CDN 主机 → 避开的截止时间
-        self._avoid: dict = {}
+        self._avoid: Dict[str, float] = {}
+        self._last_bad_host = ""
+        self._fallback_cursor = 0
 
     @property
     def current(self) -> Optional[StreamCandidate]:
@@ -97,6 +121,7 @@ class StreamResolver:
         if not host:
             return
         self._avoid[host] = time.time() + ttl
+        self._last_bad_host = host
         logger.warning("room=%s 这个 CDN 拉不到数据，%d 分钟内避开：%s",
                        self._room_id, int(ttl // 60), host)
         self.invalidate()
@@ -106,7 +131,16 @@ class StreamResolver:
             return self._current  # type: ignore[return-value]
 
         candidates = await self._api.playurl(self._room_id, qn=self._cfg.stream.qn)
-        best = pick_best(candidates, self._live_avoid())
+        avoid = self._live_avoid()
+        all_hosts_avoided = bool(candidates) and all(host_of(c.url) in avoid for c in candidates)
+        best = pick_best(
+            candidates, avoid, self._last_bad_host,
+            self._fallback_cursor if all_hosts_avoided else 0,
+        )
+        if all_hosts_avoided:
+            # Continue from the selected host on the next refresh, so if every
+            # currently returned CDN fails we don't repeatedly pick the same one.
+            self._fallback_cursor += 1
         if best is None:
             raise BiliAPIError(-2, "没有可用的播放地址")
         self._current = best
