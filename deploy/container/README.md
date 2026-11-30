@@ -1,6 +1,6 @@
 # 通用 Pterodactyl / Docker 部署
 
-本方案不绑定 Nodaroo 或任何特定主机名、端口、面板变量名。Pterodactyl 类容器和普通 Docker 均可使用；容器必须允许长期运行 Python 前台进程并将 Web 流量转发到容器监听端口。
+本方案适用于 Pterodactyl 类容器和普通 Docker，不绑定任何特定服务商、主机名、端口或面板变量名；容器需允许长期运行 Python 前台进程，并将 Web 流量转发到容器监听端口。
 
 ## Pterodactyl / Python runtime / User-upload files
 
