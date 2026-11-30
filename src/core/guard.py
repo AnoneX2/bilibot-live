@@ -17,6 +17,7 @@ from typing import Deque, Optional
 
 from ..config import Config
 from ..util.log import get_logger
+from ..util.timezone import format_timestamp, localtime
 from ..util.text import char_len, has_at, has_contact, has_url, similarity
 
 logger = get_logger("core.guard")
@@ -49,7 +50,7 @@ class GlobalRateLimiter:
         while self._sends and now - self._sends[0] > 60:
             self._sends.popleft()
         if len(self._sends) >= self._cfg.reply.max_per_minute:
-            ready = time.strftime("%H:%M:%S", time.localtime(self._sends[0] + 60))
+            ready = format_timestamp(self._sends[0] + 60, "%H:%M:%S")
             return GuardResult(
                 False,
                 f"全局每分钟配额已满（{len(self._sends)}/{self._cfg.reply.max_per_minute} 条，"
@@ -114,7 +115,7 @@ class ReplyGuard:
     def _in_quiet_hours(ranges, now: Optional[float] = None) -> bool:
         if not ranges:
             return False
-        tm = time.localtime(now or time.time())
+        tm = localtime(now or time.time())
         current = tm.tm_hour * 60 + tm.tm_min
         for item in ranges:
             try:
@@ -140,7 +141,7 @@ class ReplyGuard:
         while self._sends and now - self._sends[0] > 3600:
             self._sends.popleft()
         if len(self._sends) >= self._cfg.reply.max_per_hour:
-            ready = time.strftime("%H:%M:%S", time.localtime(self._sends[0] + 3600))
+            ready = format_timestamp(self._sends[0] + 3600, "%H:%M:%S")
             return GuardResult(
                 False,
                 f"房间每小时配额已满（{len(self._sends)}/{self._cfg.reply.max_per_hour} 条，"

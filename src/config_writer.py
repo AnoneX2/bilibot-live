@@ -8,13 +8,13 @@
 from __future__ import annotations
 
 import json
-import time
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Dict, List
 
 from .config import Config
 from .settings_schema import GROUPS, Field
+from .util.timezone import format_now
 
 SECTION_ORDER = ["app", "reply", "asr", "vad", "stream", "llm", "bili", "context"]
 
@@ -60,7 +60,7 @@ def dump_config(cfg: Config) -> str:
     lines: List[str] = [
         "# ============================================================",
         "# bilibot 配置",
-        f"# 由设置面板生成于 {time.strftime('%Y-%m-%d %H:%M:%S')}",
+        f"# 由设置面板生成于 {format_now('%Y-%m-%d %H:%M:%S')} (UTC+8)",
         "# 建议用 `python -m src.app panel` 修改，字段说明与面板一致；",
         "# 也可以手动编辑，改完重启 BOT 生效。",
         "# ============================================================",

@@ -27,6 +27,7 @@ from blivedm import ws_base
 
 from ..config import Config
 from ..util.log import get_logger
+from ..util.timezone import format_timestamp
 from .wbi import WbiSigner
 
 logger = get_logger("bili.danmaku")
@@ -51,7 +52,7 @@ class DanmakuEvent:
 
     def render(self, base_ts: Optional[float] = None) -> str:
         if base_ts is None:
-            prefix = time.strftime("%H:%M:%S", time.localtime(self.ts))
+            prefix = format_timestamp(self.ts, "%H:%M:%S")
         else:
             prefix = f"+{max(0, int(self.ts - base_ts))}s"
         tag = "SC" if self.kind == "super_chat" else ""

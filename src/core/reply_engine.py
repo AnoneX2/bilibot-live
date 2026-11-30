@@ -30,6 +30,7 @@ from ..bili.api import BiliAPI, BiliAPIError
 from ..config import Config
 from ..live.video import Frame
 from ..util.log import get_logger
+from ..util.timezone import format_timestamp
 from ..util.text import clean_for_send
 from .context import ContextSnapshot, RoomContext, Trigger
 from .guard import ReplyGuard
@@ -343,7 +344,7 @@ class ReplyEngine:
             "alias": self._alias,
             "alias_part": f"（{self._alias}）" if self._alias else "",
             "bot_name": self._session_name or "（未登录）",
-            "clock": time.strftime("%H:%M:%S", time.localtime(now)),
+            "clock": format_timestamp(now, "%H:%M:%S"),
             "frame_desc": frame_desc,
             "timeline": format_timeline(timeline, budget, omitted=omitted_timeline),
             "trigger": self._describe_trigger(trigger),
@@ -547,7 +548,7 @@ class ReplyEngine:
         logger.warning(
             "room=%s 主播「%s」要求自我禁言 %d 分钟（到 %s）：期间只听不说，不再接话",
             self.room_id, user or "主播", minutes,
-            time.strftime("%H:%M:%S", time.localtime(self._mute_until)),
+            format_timestamp(self._mute_until, "%H:%M:%S"),
         )
         return True
 

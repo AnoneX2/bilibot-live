@@ -53,6 +53,7 @@ from .reload import RELOAD_EXIT_CODE, config_diff, write_state as write_reload_s
 from .retention import PRUNE_INTERVAL_SEC, prune as prune_records
 from .runtime import write_runtime
 from .util.log import get_logger, setup_logging
+from .util.timezone import format_timestamp
 
 logger = get_logger("app")
 
@@ -540,7 +541,7 @@ def cmd_prompt(args) -> int:
             alias=room.alias or "",
             bot_name="示例机器人",
             alias_part=f"（{room.alias}）" if room.alias else "",
-            clock=time.strftime("%H:%M:%S", time.localtime(now)),
+            clock=format_timestamp(now, "%H:%M:%S"),
             frame_desc="已附带一帧直播截图（约 3 秒前），可参考画面内容。",
             timeline=format_timeline(sample_timeline, 800),
             transcript=format_transcript(sample_transcript, now, 600),

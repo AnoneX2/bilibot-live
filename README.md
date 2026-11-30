@@ -92,6 +92,8 @@ cp .env.example .env        # 可选：看里面注释，程序不会自动读 .
 python -m src.app panel
 ```
 
+Prompt 时钟、弹幕显示时间、文件/控制台日志和面板决策历史统一使用固定 UTC+8（Asia/Shanghai），不依赖服务器自身时区。
+
 #### 容器 / Pterodactyl 部署
 
 通用容器入口、Dockerfile、端口/持久卷配置、一次性首次设密令牌和可选的 X-ASR 自动下载说明见 [`deploy/container/README.md`](deploy/container/README.md)。容器使用 `container_entrypoint.py`，监听平台提供的 `PORT`（也兼容 `SERVER_PORT` / `BILIBOT_PORT`），不绑定某家服务商或固定端口。

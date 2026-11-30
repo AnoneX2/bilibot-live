@@ -36,6 +36,7 @@ from ..live.audio import (
 from ..live.stream import StreamResolver
 from ..live.video import FrameGrabber
 from ..util.log import get_logger
+from ..util.timezone import format_timestamp
 
 logger = get_logger("core.room")
 
@@ -316,8 +317,8 @@ class RoomWorker:
             counts = dump.get("counts") or {}
             if not counts.get("transcript") and not counts.get("danmaku"):
                 return False
-            stamp = time.strftime(
-                "%Y%m%d-%H%M%S", time.localtime(float(dump.get("started_at") or time.time()))
+            stamp = format_timestamp(
+                float(dump.get("started_at") or time.time()), "%Y%m%d-%H%M%S"
             )
             path = self._cfg.data_path / "sessions" / f"{self.room_id}-{stamp}.json"
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -364,7 +365,7 @@ class RoomWorker:
             if not ctx.restore(dump):
                 continue
             counts = dump.get("counts") or {}
-            started = time.strftime("%H:%M:%S", time.localtime(ctx.started_at))
+            started = format_timestamp(ctx.started_at, "%H:%M:%S")
             logger.info(
                 "[%s] 同一场直播（开播于 %s），已接回上次的上下文：语音 %d 句 / 弹幕 %d 条",
                 self.label, info.live_time or started,

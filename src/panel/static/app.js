@@ -1077,21 +1077,29 @@ function statusSection() {
   let shown = 0;
 
   const pad2 = (n) => String(n).padStart(2, "0");
+  const utc8Parts = (ts) => {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+    }).formatToParts(new Date(ts * 1000));
+    return Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  };
 
   function fmtStamp(ts) {
-    const d = new Date(ts * 1000);
-    const today = new Date();
-    const sameDay = d.toDateString() === today.toDateString();
-    const clock = `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
-    return sameDay ? clock : `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${clock.slice(0, 5)}`;
+    const p = utc8Parts(ts);
+    const today = utc8Parts(Date.now() / 1000);
+    const clock = `${p.hour}:${p.minute}:${p.second}`;
+    return p.year === today.year && p.month === today.month && p.day === today.day
+      ? clock
+      : `${p.month}-${p.day} ${p.hour}:${p.minute}`;
   }
 
   function fmtSession(s, newest) {
-    const start = new Date(s.start * 1000);
-    const end = new Date(s.end * 1000);
-    const day = `${pad2(start.getMonth() + 1)}-${pad2(start.getDate())}`;
-    const t1 = `${pad2(start.getHours())}:${pad2(start.getMinutes())}`;
-    const t2 = `${pad2(end.getHours())}:${pad2(end.getMinutes())}`;
+    const start = utc8Parts(s.start);
+    const end = utc8Parts(s.end);
+    const day = `${start.month}-${start.day}`;
+    const t1 = `${start.hour}:${start.minute}`;
+    const t2 = `${end.hour}:${end.minute}`;
     const live = newest && Date.now() / 1000 - s.end < 1800 ? " · 进行中" : "";
     return `${day} ${t1}–${t2} · ${s.count} 条${live}`;
   }
