@@ -135,6 +135,8 @@ class StreamConfig:
     stall_timeout_sec: float = 15.0
     frame_interval_sec: float = 45.0
     frame_ttl_sec: float = 180.0
+    # 音频主流独立降档以节省持续拉流带宽；画面抓帧仍使用 qn。
+    audio_qn: int = 80
     qn: int = 250
     audio_only: bool = False
 
