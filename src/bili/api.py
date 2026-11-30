@@ -27,6 +27,7 @@ ROOM_INIT_URL = "https://api.live.bilibili.com/room/v1/Room/room_init"
 ROOM_INFO_URL = "https://api.live.bilibili.com/room/v1/Room/get_info"
 ROOM_INFO_OLD_URL = "https://api.live.bilibili.com/room/v1/Room/getRoomInfoOld"
 PLAYURL_URL = "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo"
+AUDIO_PLAYURL_URL = "https://api.live.bilibili.com/xlive/app-room/v2/index/getRoomPlayInfo"
 DANMAKU_HISTORY_URL = "https://api.live.bilibili.com/xlive/web-room/v1/dM/gethistory"
 DANMAKU_INFO_URL = "https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo"
 SEND_MSG_URL = "https://api.live.bilibili.com/msg/send"
@@ -249,19 +250,55 @@ class BiliAPI:
 
     # ------------------------------------------------------------ 播放地址
 
-    async def playurl(self, room_id: int, qn: int = 250) -> List[StreamCandidate]:
-        params = {
-            "room_id": room_id,
-            "protocol": "0,1",
-            "format": "0,1,2",
-            "codec": "0",
-            "qn": qn,
-            "platform": "web",
-            "ptype": 8,
-            "dolby": 5,
-            "panorama": 1,
-        }
-        data = await self._get(PLAYURL_URL, params)
+    async def playurl(
+        self, room_id: int, qn: int = 250, *, audio_only: bool = False
+    ) -> List[StreamCandidate]:
+        if audio_only:
+            # The Android app-room endpoint's only_audio=1 signs ptype=1 into
+            # CDN URLs; Bilibili edges then strip video tags, including raw qn=10000.
+            # Unlike web-room qn negotiation, this provides a true audio-only FLV.
+            url = AUDIO_PLAYURL_URL
+            params = {
+                "appkey": "iVGUTjsxvpLeuDCf",
+                "build": "6215200",
+                "c_locale": "zh_CN",
+                "channel": "bili",
+                "codec": "0,1",
+                "device": "android",
+                "device_name": "VTR-AL00",
+                "dolby": 1,
+                "format": "0,2",
+                "free_type": 0,
+                "http": 1,
+                "mask": 0,
+                "mobi_app": "android",
+                "network": "wifi",
+                "no_playurl": 0,
+                "only_audio": 1,
+                "only_video": 0,
+                "platform": "android",
+                "play_type": 0,
+                "protocol": "0,1",
+                "qn": qn,
+                "s_locale": "zh_CN",
+                "statistics": '{"appId":1,"platform":3,"version":"6.21.5","abtest":""}',
+                "ts": int(time.time()),
+                "room_id": room_id,
+            }
+        else:
+            url = PLAYURL_URL
+            params = {
+                "room_id": room_id,
+                "protocol": "0,1",
+                "format": "0,1,2",
+                "codec": "0",
+                "qn": qn,
+                "platform": "web",
+                "ptype": 8,
+                "dolby": 5,
+                "panorama": 1,
+            }
+        data = await self._get(url, params)
         playurl_info = (data.get("data") or {}).get("playurl_info")
         if not playurl_info:
             raise BiliAPIError(-2, "未开播或没有可用的播放地址", PLAYURL_URL)
@@ -272,6 +309,14 @@ class BiliAPI:
                 for codec in fmt.get("codec", []):
                     for url_info in codec.get("url_info", []):
                         url = f"{url_info['host']}{codec['base_url']}{url_info.get('extra', '')}"
+                        if audio_only:
+                            # Accept only FLV candidates carrying the CDN's audio-only ptype=1 marker.
+                            # Do not accidentally regress to a regular muxed video stream if the app API
+                            # changes shape or returns a non-audio candidate alongside the desired one.
+                            if stream.get("protocol_name") != "http_stream" or fmt.get("format_name") != "flv":
+                                continue
+                            if "1" not in parse_qs(urlparse(url).query).get("ptype", []):
+                                continue
                         candidates.append(
                             StreamCandidate(
                                 protocol=stream.get("protocol_name", ""),

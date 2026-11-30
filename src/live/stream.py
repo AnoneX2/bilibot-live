@@ -81,11 +81,16 @@ def pick_best(
 
 
 class StreamResolver:
-    def __init__(self, api: BiliAPI, cfg: Config, room_id: int, *, qn: Optional[int] = None):
+    def __init__(
+        self, api: BiliAPI, cfg: Config, room_id: int, *, qn: Optional[int] = None,
+        role: str = "stream", audio_only: bool = False,
+    ):
         self._api = api
         self._cfg = cfg
         self._room_id = room_id
+        self._role = role
         self._qn = int(qn if qn is not None else cfg.stream.qn)
+        self._audio_only = bool(audio_only)
         self._current: Optional[StreamCandidate] = None
         self._resolved_at: float = 0.0
         # 拉不到数据的 CDN 主机 → 避开的截止时间
@@ -96,6 +101,18 @@ class StreamResolver:
     @property
     def current(self) -> Optional[StreamCandidate]:
         return self._current
+
+    @property
+    def status(self) -> str:
+        """Compact diagnostic identifying the requested and selected stream."""
+        if self._current is None:
+            return f"{self._role}:未解析(request_qn={self._qn})"
+        item = self._current
+        marker = " ptype=1" if self._audio_only else ""
+        return (
+            f"{self._role}:请求{self._qn}/实际{item.qn}{marker} "
+            f"{item.protocol}/{item.format}/{item.codec}@{host_of(item.url)}"
+        )
 
     def is_stale(self, now: Optional[float] = None) -> bool:
         if self._current is None:
@@ -132,7 +149,12 @@ class StreamResolver:
         if not force and not self.is_stale():
             return self._current  # type: ignore[return-value]
 
-        candidates = await self._api.playurl(self._room_id, qn=self._qn)
+        if self._audio_only:
+            candidates = await self._api.playurl(
+                self._room_id, qn=self._qn, audio_only=True
+            )
+        else:
+            candidates = await self._api.playurl(self._room_id, qn=self._qn)
         avoid = self._live_avoid()
         all_hosts_avoided = bool(candidates) and all(host_of(c.url) in avoid for c in candidates)
         best = pick_best(
@@ -153,9 +175,9 @@ class StreamResolver:
             else "未知"
         )
         logger.info(
-            "room=%s 播放地址: %s/%s/%s qn=%s 过期=%s 主机=%s",
-            self._room_id, best.protocol, best.format, best.codec, best.qn, expires,
-            host_of(best.url),
+            "room=%s %s播放地址: 请求qn=%s 实际qn=%s %s/%s/%s 过期=%s 主机=%s",
+            self._room_id, self._role, self._qn, best.qn,
+            best.protocol, best.format, best.codec, expires, host_of(best.url),
         )
         return best
 

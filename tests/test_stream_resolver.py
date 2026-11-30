@@ -48,6 +48,18 @@ class PickBestTests(unittest.TestCase):
 
 
 class ResolverTests(unittest.IsolatedAsyncioTestCase):
+    async def test_status_identifies_role_requested_and_actual_quality(self):
+        class API:
+            async def playurl(self, _room_id, qn):
+                return [candidate("quality.example")]
+
+        cfg = SimpleNamespace(stream=SimpleNamespace(qn=250, refresh_sec=1800))
+        resolver = StreamResolver(API(), cfg, 123, qn=80, role="音频")
+        self.assertIn("未解析", resolver.status)
+        await resolver.get()
+        self.assertIn("音频:请求80/实际10000", resolver.status)
+        self.assertIn("quality.example", resolver.status)
+
     async def test_uses_explicit_quality_override(self):
         selected_qn = []
 

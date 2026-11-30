@@ -157,12 +157,17 @@ class RoomWorker:
         # 常驻音频流与间歇抓帧分别请求播放地址：前者默认流畅档，
         # 后者仍保持 stream.qn（默认原画），不因节省音频带宽降低画面质量。
         audio_resolver = StreamResolver(
-            self._api, self._cfg, self.room_id, qn=self._cfg.stream.audio_qn
+            self._api, self._cfg, self.room_id,
+            qn=self._cfg.stream.audio_qn, role="纯音频", audio_only=True,
         )
         frame_resolver = StreamResolver(
-            self._api, self._cfg, self.room_id, qn=self._cfg.stream.qn
+            self._api, self._cfg, self.room_id,
+            qn=self._cfg.stream.qn, role="抓帧",
         )
-        grabber = FrameGrabber(self._cfg, self.room_id, self._url_provider(frame_resolver))
+        grabber = FrameGrabber(
+            self._cfg, self.room_id, self._url_provider(frame_resolver),
+            on_dead_url=frame_resolver.mark_bad,
+        )
         guard = ReplyGuard(self._cfg, self.room_id, self._global_limiter, self._cfg.data_path)
         prompt_store = PromptStore(
             self._cfg,
@@ -230,7 +235,10 @@ class RoomWorker:
             asyncio.create_task(self._danmaku_loop(hub, ctx, engine, internal_stop), name="danmaku"),
             asyncio.create_task(engine.run(internal_stop), name="reply"),
             asyncio.create_task(
-                self._monitor(audio_resolver, puller, hub, engine, internal_stop), name="monitor"
+                self._monitor(
+                    audio_resolver, frame_resolver, grabber,
+                    puller, hub, engine, internal_stop,
+                ), name="monitor"
             ),
             asyncio.create_task(self._checkpoint_loop(ctx, internal_stop), name="checkpoint"),
         ]
@@ -608,7 +616,9 @@ class RoomWorker:
 
     async def _monitor(
         self,
-        resolver: StreamResolver,
+        audio_resolver: StreamResolver,
+        frame_resolver: StreamResolver,
+        grabber: FrameGrabber,
         puller: AudioPuller,
         hub: DanmakuHub,
         engine: ReplyEngine,
@@ -627,11 +637,11 @@ class RoomWorker:
             stall = self._cfg.stream.stall_timeout_sec
             if puller.last_data_ts and now - puller.last_data_ts > stall * 3:
                 logger.warning("[%s] 音频长时间无数据，刷新播放地址", self.label)
-                resolver.invalidate()
+                audio_resolver.invalidate()
             elif not puller.last_data_ts and puller.restarts >= 3:
                 # 一整场都没收到过音频：不能只看 last_data_ts（它是 0，永远不触发）
                 logger.warning("[%s] 开始播了但一直没收到音频，刷新播放地址", self.label)
-                resolver.invalidate()
+                audio_resolver.invalidate()
 
             # ASR 任务意外退出：结束本次直播会话，外层会重建（含识别流）
             asr_task = self._asr_task
@@ -678,10 +688,15 @@ class RoomWorker:
             if now - self._last_status_log > STATUS_LOG_SEC:
                 self._last_status_log = now
                 logger.info(
-                    "[%s] 状态: 音频%.0fMB 重启%d 弹幕%s ASR队列=%d ASR最近=%s stats=%s",
+                    "[%s] 状态: 音频%.0fMB 重启%d 音频流[%s] 抓帧流[%s] "
+                    "抓帧成功%d失败%d 弹幕%s ASR队列=%d ASR最近=%s stats=%s",
                     self.label,
                     puller.bytes_total / 1024 / 1024,
                     puller.restarts,
+                    audio_resolver.status,
+                    frame_resolver.status,
+                    grabber.successes,
+                    grabber.failures,
                     "在线" if hub.is_running else "离线",
                     self._utt_queue.qsize() if self._utt_queue else 0,
                     (f"{now - self._last_asr_ts:.0f}s前" if self._last_asr_ts else "未出字"),
