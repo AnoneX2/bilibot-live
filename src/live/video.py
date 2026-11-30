@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Awaitable, Callable, Optional
+from urllib.parse import urlparse
 
 from ..config import Config
 from ..util.log import get_logger
@@ -59,10 +60,12 @@ class FrameGrabber:
         cfg: Config,
         room_id: int,
         url_provider: Callable[[], Awaitable[str]],
+        on_dead_url: Optional[Callable[[str], None]] = None,
     ):
         self._cfg = cfg
         self._room_id = room_id
         self._url_provider = url_provider
+        self._on_dead_url = on_dead_url
         self.latest: Optional[Frame] = None
         self.failures = 0
         self.successes = 0
@@ -71,6 +74,7 @@ class FrameGrabber:
         try:
             url = await self._url_provider()
         except Exception as exc:  # noqa: BLE001
+            self.failures += 1
             logger.warning("room=%s 抓帧取流失败: %s", self._room_id, exc)
             return None
 
@@ -93,9 +97,18 @@ class FrameGrabber:
             )
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
         except asyncio.TimeoutError:
-            logger.warning("room=%s 抓帧超时", self._room_id)
+            host = urlparse(url).hostname or "未知主机"
+            logger.warning(
+                "room=%s 抓帧超时(%gs)，请求流主机=%s；标记该地址并在下次抓帧时轮换",
+                self._room_id, timeout, host,
+            )
             if proc is not None and proc.returncode is None:
                 proc.kill()
+                try:
+                    await proc.wait()
+                except Exception:  # noqa: BLE001
+                    pass
+            self._mark_dead_url(url)
             self.failures += 1
             return None
         except Exception as exc:  # noqa: BLE001
@@ -105,8 +118,10 @@ class FrameGrabber:
 
         if not stdout:
             self.failures += 1
-            logger.debug("room=%s 抓帧无输出: %s", self._room_id,
-                         stderr.decode("utf-8", "replace")[-200:])
+            host = urlparse(url).hostname or "未知主机"
+            detail = stderr.decode("utf-8", "replace")[-300:].replace("\n", " | ")
+            logger.warning("room=%s 抓帧无输出，主机=%s ffmpeg=%s", self._room_id, host, detail)
+            self._mark_dead_url(url)
             return None
 
         jpeg, width, height = await asyncio.get_running_loop().run_in_executor(
@@ -117,6 +132,14 @@ class FrameGrabber:
         self.successes += 1
         logger.debug("room=%s 抓帧成功 %sx%s %d bytes", self._room_id, width, height, len(jpeg))
         return frame
+
+    def _mark_dead_url(self, url: str) -> None:
+        if self._on_dead_url is None:
+            return
+        try:
+            self._on_dead_url(url)
+        except Exception:  # noqa: BLE001 - diagnostics must not break frame loop
+            logger.exception("room=%s 标记抓帧失败地址时出错", self._room_id)
 
     def latest_fresh(self) -> Optional[Frame]:
         if self.latest and self.latest.is_fresh(self._cfg.stream.frame_ttl_sec):
