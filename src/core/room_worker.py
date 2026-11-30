@@ -154,8 +154,15 @@ class RoomWorker:
             # 换场（或第一次开播）：上下文从零开始，上一场不参与
             ctx = RoomContext(self._cfg)
             logger.info("[%s] 本场直播开始，上下文已重置（上一场不参与）", self.label)
-        resolver = StreamResolver(self._api, self._cfg, self.room_id)
-        grabber = FrameGrabber(self._cfg, self.room_id, self._url_provider(resolver))
+        # 常驻音频流与间歇抓帧分别请求播放地址：前者默认流畅档，
+        # 后者仍保持 stream.qn（默认原画），不因节省音频带宽降低画面质量。
+        audio_resolver = StreamResolver(
+            self._api, self._cfg, self.room_id, qn=self._cfg.stream.audio_qn
+        )
+        frame_resolver = StreamResolver(
+            self._api, self._cfg, self.room_id, qn=self._cfg.stream.qn
+        )
+        grabber = FrameGrabber(self._cfg, self.room_id, self._url_provider(frame_resolver))
         guard = ReplyGuard(self._cfg, self.room_id, self._global_limiter, self._cfg.data_path)
         prompt_store = PromptStore(
             self._cfg,
@@ -187,23 +194,23 @@ class RoomWorker:
         if stream_mode:
             # 真流式：音频块直接进识别器，边说边出字
             puller = AudioPuller(
-                self._cfg, self.room_id, self._url_provider(resolver),
+                self._cfg, self.room_id, self._url_provider(audio_resolver),
                 on_pcm=lambda chunk, ts: self._enqueue_pcm(utterance_queue, chunk),
-                on_dead_url=resolver.mark_bad,
+                on_dead_url=audio_resolver.mark_bad,
             )
         else:
             # 逐句：VAD 断句，整句结束后转写
             vad = VadSegmenter(self._cfg, lambda u: self._enqueue(utterance_queue, u))
             puller = AudioPuller(
-                self._cfg, self.room_id, self._url_provider(resolver),
+                self._cfg, self.room_id, self._url_provider(audio_resolver),
                 on_pcm=lambda chunk, ts: vad.feed(chunk, ts),
-                on_dead_url=resolver.mark_bad,
+                on_dead_url=audio_resolver.mark_bad,
             )
         hub = DanmakuHub(self._cfg, self._session)
         self._puller, self._hub = puller, hub
 
         # 先解析地址，失败就直接退出本次会话（外层会重试）
-        await resolver.get()
+        await audio_resolver.get()
 
         if stream_mode:
             asr_task = asyncio.create_task(
@@ -222,7 +229,9 @@ class RoomWorker:
         tasks += [
             asyncio.create_task(self._danmaku_loop(hub, ctx, engine, internal_stop), name="danmaku"),
             asyncio.create_task(engine.run(internal_stop), name="reply"),
-            asyncio.create_task(self._monitor(resolver, puller, hub, engine, internal_stop), name="monitor"),
+            asyncio.create_task(
+                self._monitor(audio_resolver, puller, hub, engine, internal_stop), name="monitor"
+            ),
             asyncio.create_task(self._checkpoint_loop(ctx, internal_stop), name="checkpoint"),
         ]
 

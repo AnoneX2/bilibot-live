@@ -48,6 +48,19 @@ class PickBestTests(unittest.TestCase):
 
 
 class ResolverTests(unittest.IsolatedAsyncioTestCase):
+    async def test_uses_explicit_quality_override(self):
+        selected_qn = []
+
+        class API:
+            async def playurl(self, _room_id, qn):
+                selected_qn.append(qn)
+                return [candidate("quality.example")]
+
+        cfg = SimpleNamespace(stream=SimpleNamespace(qn=250, refresh_sec=1800))
+        resolver = StreamResolver(API(), cfg, 123, qn=80)
+        await resolver.get()
+        self.assertEqual(selected_qn, [80])
+
     async def test_refreshes_rotate_when_api_returns_only_avoided_hosts(self):
         hosts = [candidate(f"d1--ov-gotcha{i}.bilivideo.com") for i in (207, 105, 107)]
 

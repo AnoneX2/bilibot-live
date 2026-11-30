@@ -81,10 +81,11 @@ def pick_best(
 
 
 class StreamResolver:
-    def __init__(self, api: BiliAPI, cfg: Config, room_id: int):
+    def __init__(self, api: BiliAPI, cfg: Config, room_id: int, *, qn: Optional[int] = None):
         self._api = api
         self._cfg = cfg
         self._room_id = room_id
+        self._qn = int(qn if qn is not None else cfg.stream.qn)
         self._current: Optional[StreamCandidate] = None
         self._resolved_at: float = 0.0
         # 拉不到数据的 CDN 主机 → 避开的截止时间
@@ -131,7 +132,7 @@ class StreamResolver:
         if not force and not self.is_stale():
             return self._current  # type: ignore[return-value]
 
-        candidates = await self._api.playurl(self._room_id, qn=self._cfg.stream.qn)
+        candidates = await self._api.playurl(self._room_id, qn=self._qn)
         avoid = self._live_avoid()
         all_hosts_avoided = bool(candidates) and all(host_of(c.url) in avoid for c in candidates)
         best = pick_best(
