@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 from ..bili.api import BiliAPI, BiliAPIError, StreamCandidate
 from ..config import Config
 from ..util.log import get_logger
+from ..util.timezone import format_timestamp
 
 logger = get_logger("live.stream")
 
@@ -146,7 +147,7 @@ class StreamResolver:
         self._current = best
         self._resolved_at = time.time()
         expires = (
-            time.strftime("%H:%M:%S", time.localtime(best.expires_at))
+            format_timestamp(best.expires_at, "%H:%M:%S")
             if best.expires_at
             else "未知"
         )

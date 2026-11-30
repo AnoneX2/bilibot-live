@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from .util.timezone import format_timestamp
+
 from .config import Config
 
 # 约定退出码：告诉 cmd_run「配置变了，重新加载再来一轮」
@@ -82,7 +84,7 @@ def write_state(cfg: Config, *, changed: List[str], error: str = "",
     stamp = at or time.time()
     data = {
         "at": stamp,
-        "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(stamp)),
+        "time": format_timestamp(stamp, "%Y-%m-%d %H:%M:%S"),
         "changed": list(changed),
         "count": len(changed),
         "error": error,

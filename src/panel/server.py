@@ -55,6 +55,7 @@ from .bot_manager import BotProcess
 from .login_manager import LoginManager
 from .auth import PanelAuth, auth_middleware
 from ..util.log import get_logger
+from ..util.timezone import format_now, format_timestamp
 
 logger = get_logger("panel")
 
@@ -491,7 +492,7 @@ async def save_prompts(request: web.Request) -> web.Response:
 
     backup_dir = store.base_dir / ".backup"
     backup_dir.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
+    stamp = format_now("%Y%m%d-%H%M%S")
     targets = [(system_path, system)]
     if store.kind != "file":
         targets.append((user_path, user))
@@ -641,7 +642,7 @@ async def preview_prompt(request: web.Request) -> web.Response:
             bot_name="示例机器人",
             # 预览里 title 已经用了别名，避免显示成「别名（别名）」
             alias_part="",
-            clock=time.strftime("%H:%M:%S", time.localtime(now)),
+            clock=format_timestamp(now, "%H:%M:%S"),
             frame_desc="已附带一帧直播截图（约 3 秒前），可参考画面内容。",
             timeline=format_timeline(timeline, 800),
             transcript=format_transcript(transcript, now, 700),

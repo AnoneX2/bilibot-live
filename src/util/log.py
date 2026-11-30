@@ -16,10 +16,16 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Optional
 
+from .timezone import logging_converter
+
 _CONFIGURED = False
 
 
-class _ColorFormatter(logging.Formatter):
+class _UTC8Formatter(logging.Formatter):
+    converter = staticmethod(logging_converter)
+
+
+class _ColorFormatter(_UTC8Formatter):
     COLORS = {
         "DEBUG": "\033[37m",
         "INFO": "\033[36m",
@@ -142,7 +148,7 @@ def setup_logging(
         fh = RotatingFileHandler(
             log_dir / filename, maxBytes=8 * 1024 * 1024, backupCount=5, encoding="utf-8"
         )
-        fh.setFormatter(logging.Formatter(fmt, datefmt="%Y-%m-%d %H:%M:%S"))
+        fh.setFormatter(_UTC8Formatter(fmt, datefmt="%Y-%m-%d %H:%M:%S"))
         root.addHandler(fh)
 
         if capture_stdout:
