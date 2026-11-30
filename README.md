@@ -94,9 +94,9 @@ python -m src.app panel
 
 Prompt 时钟、弹幕显示时间、文件/控制台日志和面板决策历史统一使用固定 UTC+8（Asia/Shanghai），不依赖服务器自身时区。
 
-#### 容器 / Pterodactyl 部署
+#### 容器部署
 
-通用容器入口、Dockerfile、端口/持久卷配置、一次性首次设密令牌和可选的 X-ASR 自动下载说明见 [`deploy/container/README.md`](deploy/container/README.md)。容器使用 `container_entrypoint.py`，监听平台提供的 `PORT`（也兼容 `SERVER_PORT` / `BILIBOT_PORT`），不绑定某家服务商或固定端口。
+通用容器部署说明见 [`deploy/container/README.md`](deploy/container/README.md)。
 
 首次打开面板时，会先要求设置至少 12 位的面板密码；设置后自动进入控制面板。之后打开需登录，面板顶栏可修改密码或退出登录。密码以 PBKDF2 哈希保存在配置文件旁的 `.bilibot-panel/panel_auth.json`（权限仅当前用户可读），不会写进 `config.yaml`。登录会话仅在当前面板进程有效，重启面板后需重新登录。忘记密码时停止面板并删除该认证文件即可重新设置；这同时意味着能访问服务器文件系统的用户可以重置密码，请确保数据目录权限安全。远程访问仍建议通过 HTTPS/VPN，并不要直接将面板端口暴露到公网。
 
