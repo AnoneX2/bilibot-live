@@ -44,6 +44,75 @@ class _FakeProcess:
 
 
 class AudioPullerRetryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_kill_wait_timeout_does_not_block_retry_forever(self):
+        cfg = types.SimpleNamespace(
+            stream=types.SimpleNamespace(stall_timeout_sec=0.01),
+            bili=types.SimpleNamespace(user_agent="test-agent"),
+        )
+        puller = AudioPuller(cfg, 123, lambda: asyncio.sleep(0, result="url"), lambda *_: None)
+        puller.PROCESS_EXIT_TIMEOUT_SEC = 0.01
+
+        class UnresponsiveProcess:
+            returncode = None
+            killed = False
+
+            def terminate(self):
+                pass
+
+            def kill(self):
+                self.killed = True
+
+            async def wait(self):
+                await asyncio.Event().wait()
+
+        process = UnresponsiveProcess()
+        await asyncio.wait_for(puller._terminate(process), timeout=0.2)
+        self.assertTrue(process.killed)
+
+    async def test_ensure_running_restarts_task_that_exited_with_exception(self):
+        cfg = types.SimpleNamespace(
+            stream=types.SimpleNamespace(stall_timeout_sec=0.01),
+            bili=types.SimpleNamespace(user_agent="test-agent"),
+        )
+        puller = AudioPuller(cfg, 123, lambda: asyncio.sleep(0, result="url"), lambda *_: None)
+        attempts = 0
+
+        async def crash_once():
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise RuntimeError("simulated pull loop failure")
+            await asyncio.Event().wait()
+
+        puller._run = crash_once
+        puller._task = asyncio.create_task(puller._run())
+        await asyncio.sleep(0)
+        self.assertTrue(puller._task.done())
+        self.assertTrue(await puller.ensure_running())
+        await asyncio.sleep(0)
+        self.assertEqual(attempts, 2)
+        await puller.stop()
+
+    async def test_restart_cancels_and_relaunches_stalled_loop(self):
+        cfg = types.SimpleNamespace(
+            stream=types.SimpleNamespace(stall_timeout_sec=0.01),
+            bili=types.SimpleNamespace(user_agent="test-agent"),
+        )
+        puller = AudioPuller(cfg, 123, lambda: asyncio.sleep(0, result="url"), lambda *_: None)
+        started = asyncio.Event()
+
+        async def blocked_loop():
+            started.set()
+            await asyncio.Event().wait()
+
+        puller._run = blocked_loop
+        await puller.start()
+        await started.wait()
+        await puller.restart()
+        self.assertIsNotNone(puller._task)
+        self.assertFalse(puller._task.done())
+        await puller.stop()
+
     async def test_stall_after_audio_started_marks_current_url_bad(self):
         url = "https://cdn.example/live.m3u8"
         process = _FakeProcess()
