@@ -625,6 +625,7 @@ class RoomWorker:
         stop: asyncio.Event,
     ) -> None:
         last_live_check = 0.0
+        last_audio_recovery = 0.0
         while not stop.is_set():
             try:
                 await asyncio.wait_for(stop.wait(), timeout=30)
@@ -633,15 +634,31 @@ class RoomWorker:
                 pass
 
             now = time.time()
-            # 音频断流：让 puller 自己重启，同时刷新播放地址
+            # 音频断流：单纯 invalidate 只会让“下次取 URL”刷新缓存，不能唤醒
+            # 卡住的 ffmpeg/拉流协程。长时间静音时淘汰当前 CDN 并强制重建拉流。
             stall = self._cfg.stream.stall_timeout_sec
-            if puller.last_data_ts and now - puller.last_data_ts > stall * 3:
-                logger.warning("[%s] 音频长时间无数据，刷新播放地址", self.label)
-                audio_resolver.invalidate()
-            elif not puller.last_data_ts and puller.restarts >= 3:
-                # 一整场都没收到过音频：不能只看 last_data_ts（它是 0，永远不触发）
-                logger.warning("[%s] 开始播了但一直没收到音频，刷新播放地址", self.label)
-                audio_resolver.invalidate()
+            silence_sec = now - puller.last_data_ts if puller.last_data_ts else 0.0
+            never_connected = not puller.last_data_ts and puller.restarts >= 3
+            stalled_too_long = bool(puller.last_data_ts) and silence_sec > stall * 3
+            recovery_cooldown = max(30.0, stall * 2)
+            if (stalled_too_long or never_connected) and now - last_audio_recovery >= recovery_cooldown:
+                last_audio_recovery = now
+                if never_connected:
+                    logger.warning("[%s] 开始播了但一直没收到音频，强制刷新地址并重建拉流", self.label)
+                else:
+                    logger.warning(
+                        "[%s] 音频已 %.0fs 无数据，强制刷新地址并重建拉流",
+                        self.label, silence_sec,
+                    )
+                current = audio_resolver.current
+                if current is not None:
+                    audio_resolver.mark_bad(current.url)
+                else:
+                    audio_resolver.invalidate()
+                await puller.restart()
+            else:
+                # 也处理拉流 task 因未捕获异常意外退出的情况。
+                await puller.ensure_running()
 
             # ASR 任务意外退出：结束本次直播会话，外层会重建（含识别流）
             asr_task = self._asr_task

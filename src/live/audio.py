@@ -75,6 +75,7 @@ class AudioPuller:
     """常驻 ffmpeg 音频拉流，断流自动重建。"""
 
     READ_CHUNK = 3200  # 100 ms
+    PROCESS_EXIT_TIMEOUT_SEC = 3.0
 
     def __init__(
         self,
@@ -105,6 +106,52 @@ class AudioPuller:
         self._stopping = False
         self._task = asyncio.create_task(self._run(), name=f"audio-{self._room_id}")
 
+    async def ensure_running(self) -> bool:
+        """Restart the pull loop if an unexpected exception killed its task.
+
+        Returns True when a new task was started. Ordinary ffmpeg stalls are
+        handled inside _run; this guard covers failures escaping that loop.
+        """
+        if self._stopping or (self._task is not None and not self._task.done()):
+            return False
+        previous = self._task
+        if previous is not None:
+            if previous.cancelled():
+                logger.warning("room=%s 音频拉流任务意外取消，重新启动", self._room_id)
+            else:
+                exc = previous.exception()
+                if exc is not None:
+                    logger.error(
+                        "room=%s 音频拉流任务异常退出，重新启动",
+                        self._room_id,
+                        exc_info=(type(exc), exc, exc.__traceback__),
+                    )
+                else:
+                    logger.error("room=%s 音频拉流任务意外结束，重新启动", self._room_id)
+        else:
+            logger.warning("room=%s 音频拉流任务未启动，开始启动", self._room_id)
+        await self.start()
+        return True
+
+    async def restart(self) -> None:
+        """Force a new ffmpeg process and URL lookup after prolonged silence."""
+        task = self._task
+        proc = self._proc
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        # _run normally owns cleanup. Retain a process handle in case cancellation
+        # interrupted cleanup, and never leave an orphan ffmpeg behind.
+        await self._terminate(proc)
+        self._proc = None
+        if not self._stopping:
+            self._task = None
+            self.restarts += 1
+            await self.start()
+
     async def stop(self) -> None:
         self._stopping = True
         if self._task is not None:
@@ -120,18 +167,31 @@ class AudioPuller:
 
     async def _kill_proc(self) -> None:
         proc, self._proc = self._proc, None
-        if proc is None:
+        await self._terminate(proc)
+
+    async def _terminate(self, proc: Optional[asyncio.subprocess.Process]) -> None:
+        if proc is None or proc.returncode is not None:
             return
         try:
-            if proc.returncode is None:
-                proc.terminate()
-                try:
-                    await asyncio.wait_for(proc.wait(), timeout=3)
-                except asyncio.TimeoutError:
-                    proc.kill()
-                    await proc.wait()
-        except (ProcessLookupError, asyncio.CancelledError):
-            pass
+            proc.terminate()
+        except ProcessLookupError:
+            return
+        try:
+            await asyncio.wait_for(
+                proc.wait(), timeout=self.PROCESS_EXIT_TIMEOUT_SEC
+            )
+        except asyncio.TimeoutError:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                return
+            try:
+                # Do not let subprocess reaping block the retry loop forever.
+                await asyncio.wait_for(
+                    proc.wait(), timeout=self.PROCESS_EXIT_TIMEOUT_SEC
+                )
+            except asyncio.TimeoutError:
+                logger.error("room=%s ffmpeg 被 kill 后仍未退出；继续恢复流程", self._room_id)
 
     async def _run(self) -> None:
         backoff = 2.0
