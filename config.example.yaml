@@ -41,10 +41,10 @@ llm:
   model: "deepseek-flash"
   vision: true
   temperature: 1.0
-  # 思考模式：auto=跟随服务端；enabled/disabled=显式开关
+  # 思考等级：默认使用 reasoning_effort=high；auto=交给服务端默认
+  reasoning_effort: "high"
+  # 可选的服务商扩展开关：auto=不发送 thinking；enabled/disabled=显式发送 thinking.type
   thinking: "auto"
-  # 思考等级：none/low/high/max（DeepSeek 官方 reasoning_effort）；auto=不传
-  reasoning_effort: "auto"
   # 推理模型的「思考」token 也计入 max_tokens：设得太小会 finish_reason=length、正文为空
   max_tokens: 12288
   timeout_sec: 60

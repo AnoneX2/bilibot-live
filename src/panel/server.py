@@ -1052,7 +1052,7 @@ async def save_llm_key(request: web.Request) -> web.Response:
 async def test_llm(request: web.Request) -> web.Response:
     """用当前填的（或已保存的）Key 发一次最小请求，测「接口地址 + Key + 模型名」是否可用。
 
-    故意不走 provider.complete：它会带上 response_format=json_object、thinking 等参数，
+    故意不走 provider.complete：它会带上 response_format=json_object、reasoning_effort 等参数，
     连通性测试不需要这些，反而容易被网关的特殊行为干扰。
     """
     payload = await _read_json(request)
