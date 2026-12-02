@@ -256,17 +256,17 @@ GROUPS: List[Group] = [
             Field("llm.max_tokens", "输出预算",
                   "含推理模型的「思考」token。思考等级越高越费预算；上限 65536，太小会正文为空。",
                   "int", minimum=64, maximum=65536, step=64, default=12288),
-            Field("llm.thinking", "思考模式",
-                  "auto=跟随服务端；enabled/disabled 显式开关。注意 thinking.type 只接受这两个值，"
-                  "「思考等级」请用下面的 reasoning_effort。",
-                  "enum", options=(("auto", "跟随服务端"), ("enabled", "开启思考"),
-                                   ("disabled", "关闭思考")), default="auto"),
             Field("llm.reasoning_effort", "思考等级",
-                  "DeepSeek 官方参数 reasoning_effort：none=关闭，low/high/max=开启并指定强度。"
-                  "官方默认 high；网关若支持也会按这个字段识别。",
-                  "enum", options=(("auto", "不设置（服务端默认）"), ("none", "none（关闭思考）"),
-                                   ("low", "low（低）"), ("high", "high（高，官方默认）"),
-                                   ("max", "max（极高）")), default="auto"),
+                  "发送 reasoning_effort：none=关闭，low/high/max=开启并指定强度。默认 high。"
+                  "此字段适用于 DeepSeek 官方接口；其他服务商须确认其兼容性。",
+                  "enum", options=(("auto", "auto（不发送，服务端默认）"), ("none", "none（关闭思考）"),
+                                   ("low", "low（低）"), ("high", "high（默认）"),
+                                   ("max", "max（极高）")), default="high"),
+            Field("llm.thinking", "思考模式开关",
+                  "可选服务商扩展 thinking.type：auto=不发送（推荐兼容网关使用），"
+                  "enabled/disabled=显式发送扩展字段。若接口返回 422，请保持 auto。",
+                  "enum", options=(("auto", "不发送扩展字段"), ("enabled", "开启思考（扩展）"),
+                                   ("disabled", "关闭思考（扩展）")), default="auto"),
             Field("llm.temperature", "随机性",
                   "越高越活泼发散，越低越稳。唠嗑建议 0.8～1.2。",
                   "float", minimum=0, maximum=2, step=0.1, default=1.0),

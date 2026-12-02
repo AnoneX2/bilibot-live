@@ -100,10 +100,10 @@ class LLMConfig:
     lenient_parse: bool = True
     # 提示词目录（内含 system.md / user.md），改完自动热更新
     prompt_dir: str = "prompts"
-    # 思考模式：auto=服务端默认；enabled/disabled=显式开关（thinking.type）
+    # 思考模式：auto=不额外发送 thinking；enabled/disabled=显式发送服务商扩展 thinking.type
     thinking: str = "auto"
-    # 思考等级：auto=不传；none/low/high/max=reasoning_effort（DeepSeek 官方语义）
-    reasoning_effort: str = "auto"
+    # 思考等级：默认通过 Chat Completions 扩展字段 reasoning_effort 控制
+    reasoning_effort: str = "high"
     # 透传给服务端的额外字段（高级用法），例如自定义网关参数
     extra_body: Dict[str, Any] = field(default_factory=dict)
 
@@ -312,8 +312,6 @@ class Config:
             errors.append("llm.thinking 只能是 auto/enabled/disabled")
         if self.llm.reasoning_effort not in ("auto", "none", "low", "high", "max"):
             errors.append("llm.reasoning_effort 只能是 auto/none/low/high/max")
-        if self.llm.thinking == "disabled" and self.llm.reasoning_effort in ("low", "high", "max"):
-            errors.append("llm.thinking=disabled 与 reasoning_effort 冲突")
         if self.llm.max_tokens < 64:
             errors.append("llm.max_tokens 太小（<64），推理模型会被思考吃光导致空回复")
         if self.asr.mode not in {"stream", "segment"}:

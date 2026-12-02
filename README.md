@@ -151,8 +151,8 @@ Prompt 时钟、弹幕显示时间、文件/控制台日志和面板决策历史
 | `app.dry_run` | 只记录不发送 | `true` |
 | `llm.base_url` | OpenAI 兼容接口地址 | `https://api.deepseek.com` |
 | `llm.model` | 模型名（不支持图像输入时关掉「发送画面」） | `deepseek-flash` |
-| `llm.thinking` | 思考开关：`auto` / `enabled` / `disabled` | `auto` |
-| `llm.reasoning_effort` | 思考等级：`auto` / `none` / `low` / `high` / `max` | `auto` |
+| `llm.reasoning_effort` | 思考等级：`auto` / `none` / `low` / `high` / `max` | `high` |
+| `llm.thinking` | 服务商扩展思考开关：`auto` / `enabled` / `disabled`（auto 不发送此字段） | `auto` |
 | `llm.max_tokens` | 输出预算（含思考 token，上限 65536） | `12288` |
 | `asr.mode` | `stream`（边说边出字）/ `segment`（VAD 断句） | `segment` |
 | `asr.xasr_chunk_ms` | X-ASR 分块：160/480/960/1920，越大越准 | `1920` |

@@ -189,14 +189,12 @@ class DeepSeekProvider(BaseProvider):
         }
         if self._use_json_mode:
             payload["response_format"] = {"type": "json_object"}
-        # 思考开关与等级：官方文档中 thinking.type 只接受 enabled/disabled，
-        # 等级用 reasoning_effort（none/low/high/max）；只传 thinking.type=high 是无效的。
-        effort = (self._cfg.llm.reasoning_effort or "auto").lower()
+        # reasoning_effort 是本项目默认发送的思考控制参数；thinking 是可选的
+        # 服务商扩展，仅用户显式设置 enabled/disabled 时才发送。
+        effort = (self._cfg.llm.reasoning_effort or "high").lower()
         thinking = (self._cfg.llm.thinking or "auto").lower()
         if effort != "auto":
             payload["reasoning_effort"] = effort
-            if thinking == "auto":
-                payload["thinking"] = {"type": "disabled" if effort == "none" else "enabled"}
         if thinking != "auto":
             payload["thinking"] = {"type": thinking}
         # 透传服务端特有参数（高级用法），但不允许覆盖消息/模型/流式等核心字段
